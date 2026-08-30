@@ -225,9 +225,11 @@ def adapt_3ds_gfd(
                 (glyph_x, glyph_y, glyph_x + glyph_width, glyph_y + glyph_height)
             ).getbbox()
             ink_width = bbox[2] - bbox[0] if bbox else 0
-            # Permit one pixel of normal proportional-font overhang, but never
-            # let a glyph collide deeply with the following character.
-            width = max(target, ink_width - 1)
+            # Never let a glyph's ink run into the following character. A
+            # one-pixel overhang is normal in a proportional font that carries
+            # side bearings, but these atlases are drawn tight to the ink, so
+            # the allowance lands as a visible collision at the 3DS's size.
+            width = max(target, ink_width)
             constrained_by_ink += int(width != target)
         widths[codepoint] = width
         if width != old_width:
