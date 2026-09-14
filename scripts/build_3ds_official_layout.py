@@ -254,6 +254,23 @@ def line_width(text: str, widths: dict[int, int], fallback: int = 18) -> int:
     return sum(widths.get(ord(char), fallback) for char in visible(text) if char not in "\r\n")
 
 
+def _centred_overflow(body: str, widths: dict[int, int], maximum: int) -> bool:
+    """Return whether ``body`` is a centred page with a line wider than the box.
+
+    Only ``<CNTR>`` qualifies: it changes alignment, not glyph metrics, so the
+    ordinary advance table measures it correctly.  Segments that also carry a
+    metric-changing tag are never reflowed.
+    """
+    if "<CNTR>" not in body:
+        return False
+    if any(tag in body for tag in SPECIAL_LAYOUT_TAGS if tag != "<CNTR>"):
+        return False
+    lines = [line for line in visible(body).splitlines() if line.strip()]
+    if not lines:
+        return False
+    return max(line_width(line, widths) for line in lines) > maximum
+
+
 def candidate_breaks(text: str) -> list[tuple[int, int]]:
     """Return (break offset, bytes to skip) at safe visible-text boundaries."""
     result: list[tuple[int, int]] = []
@@ -303,7 +320,16 @@ def reflow_segment(
     leading = leading_match.group() if leading_match else ""
     body = segment[len(leading) :]
     if any(tag in body for tag in SPECIAL_LAYOUT_TAGS):
-        return segment, None
+        # <SIZE>, <RUBY> and <RT> change glyph metrics, so their segments can
+        # never be measured with the plain advance table and stay exempt.
+        # <CNTR> only centres the lines it is given: a centred page still uses
+        # the ordinary dialogue box and the ordinary font, and the shipped
+        # scripts already contain multi-line centred pages.  Exempting it
+        # outright meant an over-long centred line was never measured at all
+        # and reached the screen unwrapped.  Keep the exemption for centred
+        # pages that already fit, and only reflow the ones that do not.
+        if not _centred_overflow(body, widths, maximum):
+            return segment, None
 
     original_lines = [line for line in visible(body).splitlines() if line.strip()]
     if not original_lines or (
